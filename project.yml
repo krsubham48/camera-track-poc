@@ -1,0 +1,31 @@
+name: CameraTrack
+options:
+  bundleIdPrefix: local.cameratrack
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  HandCore:
+    path: HandCore
+targets:
+  CameraTrack:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: HandCore
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: CameraTrack
+        NSCameraUsageDescription: CameraTrack watches your hands to draw, play and move objects. Video stays on this Mac.
+    entitlements:
+      path: Generated/CameraTrack.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.device.camera: true
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: true
