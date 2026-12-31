@@ -73,11 +73,11 @@ public struct DrumHitDetector: Sendable {
     private var last: [Int: (tip: Point, time: Double)] = [:]
     private var resting: Set<Int> = []
     /// Stage heights per second.
-    let minSpeed = 0.9
-    /// How far ahead to predict, to offset camera and processing delay.
-    let lead = 0.04
+    public var minSpeed: Double
+    /// How far ahead to predict, in seconds, to offset camera and processing delay.
+    public var lead: Double
 
-    public init() {}
+    public init(minSpeed: Double = 0.9, lead: Double = 0.04) { (self.minSpeed, self.lead) = (minSpeed, lead) }
 
     public mutating func update(key: Int, tip: Point, time: Double, pads: [DrumPad]) -> DrumHit? {
         defer { last[key] = (tip, time) }

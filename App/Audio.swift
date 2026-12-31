@@ -32,9 +32,19 @@ private func makeThereminNode(_ voices: OSAllocatedUnfairLock<[Voice]>, format: 
     }
 }
 
+/// Built outside the main actor: the tap runs on an audio thread.
+private func record(_ node: AVAudioNode, format: AVAudioFormat, into file: AVAudioFile) {
+    node.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
+        try? file.write(from: buffer)
+    }
+}
+
 @MainActor
 final class Audio {
+    private var recording: AVAudioFile?
     private let engine = AVAudioEngine()
+    /// Every sound goes through here and then a limiter, so piled-up notes don't distort.
+    private let mix = AVAudioMixerNode()
     private let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
     private var players: [AVAudioPlayerNode] = []
     private var next = 0
@@ -42,24 +52,59 @@ final class Audio {
     private let voices = OSAllocatedUnfairLock(initialState: [Voice(), Voice()])
 
     init() {
+        let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+            componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+            componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
+        engine.attach(mix)
+        engine.attach(limiter)
+        engine.connect(mix, to: limiter, format: format)
+        engine.connect(limiter, to: engine.mainMixerNode, format: format)
         for _ in 0..<16 {
             let player = AVAudioPlayerNode()
             engine.attach(player)
-            engine.connect(player, to: engine.mainMixerNode, format: format)
+            engine.connect(player, to: mix, format: format)
             players.append(player)
         }
         let theremin = makeThereminNode(voices, format: format)
         engine.attach(theremin)
-        engine.connect(theremin, to: engine.mainMixerNode, format: format)
+        engine.connect(theremin, to: mix, format: format)
         try? engine.start()
     }
 
     func pluck(_ frequency: Double) {
-        play("string \(frequency)", volume: 0.5) { Synth.pluck(frequency: frequency, sampleRate: sampleRate, duration: 2) }
+        play("string \(frequency)", volume: 0.22) { Synth.pluck(frequency: frequency, sampleRate: sampleRate, duration: 2) }
     }
 
     func drum(_ sound: DrumSound, strength: Double) {
-        play(sound.rawValue, volume: Float(0.35 + 0.65 * strength)) { Synth.drum(sound, sampleRate: sampleRate) }
+        play(sound.rawValue, volume: Float(0.3 + 0.4 * strength)) { Synth.drum(sound, sampleRate: sampleRate) }
+    }
+
+    func key(_ frequency: Double) {
+        play("key \(frequency)", volume: 0.45) { Synth.key(frequency: frequency, sampleRate: sampleRate) }
+    }
+
+    /// Captures everything the app plays into an AAC file.
+    func startRecording(to url: URL) throws {
+        stopRecording()
+        if !engine.isRunning { try engine.start() }
+        let format = engine.mainMixerNode.outputFormat(forBus: 0)
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: format.sampleRate,
+            AVNumberOfChannelsKey: format.channelCount,
+        ])
+        recording = file
+        record(engine.mainMixerNode, format: format, into: file)
+    }
+
+    /// Returns the finished file, if one was being written.
+    @discardableResult
+    func stopRecording() -> URL? {
+        guard let file = recording else { return nil }
+        engine.mainMixerNode.removeTap(onBus: 0)
+        file.close()
+        recording = nil
+        return file.url
     }
 
     /// Up to two sustained tones; missing ones fade out.

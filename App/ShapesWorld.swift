@@ -18,6 +18,17 @@ final class ShapesWorld {
         var baseZ: Float
         var last: (position: SIMD3<Float>, time: Double)
         var velocity: SIMD3<Float> = .zero
+        var point: Point
+        var partner: Partner?
+    }
+
+    /// The second hand, and how things stood when it joined.
+    private struct Partner {
+        var hand: Int
+        var point, startA, startB: Point
+        var scale: Float
+        var orientation: simd_quatf
+        var position: SIMD3<Float>
     }
 
     static let height = 4.0
@@ -31,12 +42,14 @@ final class ShapesWorld {
     private var walls: [Entity] = []
     private var colliders: [ModelEntity] = []
     private var grabs: [Int: Grab] = [:]
+    /// Hands whose solid was let go by the other hand; they must open before acting again.
+    private var spent: Set<Int> = []
 
     var aspect = 16.0 / 9 {
         didSet { if oldValue != aspect { buildWalls() } }
     }
     var count: Int { bodies.count }
-    var holders: [Int] { Array(grabs.keys) }
+    var holders: [Int] { Array(grabs.keys) + grabs.values.compactMap(\.partner?.hand) + spent }
     private var mapping: WorldMapping { WorldMapping(aspect: aspect, height: Self.height) }
     private var cameraDistance: Float { Float(Self.height) / 2 / tan(Self.fov * .pi / 360) }
 
@@ -156,6 +169,7 @@ final class ShapesWorld {
         bodies.forEach { $0.removeFromParent() }
         bodies = []
         grabs = [:]
+        spent = []
     }
 
     // MARK: Grabbing
@@ -166,7 +180,16 @@ final class ShapesWorld {
         return [Float(flat.x) * scale, Float(flat.y) * scale, z]
     }
 
-    func isHolding(_ hand: Int) -> Bool { grabs[hand] != nil }
+    func isHolding(_ hand: Int) -> Bool { holders.contains(hand) }
+
+    /// Adds a second hand to a one-handed hold, to resize and turn the solid.
+    func join(hand: Int, at point: Point) -> Bool {
+        guard let (owner, grab) = grabs.first(where: { $0.value.partner == nil && $0.key != hand }) else { return false }
+        grabs[owner]?.partner = Partner(hand: hand, point: point, startA: grab.point, startB: point,
+                                        scale: grab.entity.scale.x, orientation: grab.entity.orientation,
+                                        position: grab.entity.position)
+        return true
+    }
 
     func grab(hand: Int, at point: Point, handSize: Double, time: Double) -> Bool {
         let held = Set(grabs.values.map { ObjectIdentifier($0.entity) })
@@ -180,17 +203,33 @@ final class ShapesWorld {
         }
         guard let entity = candidates.min(by: { $0.1 < $1.1 })?.0 else { return false }
         entity.physicsBody?.mode = .kinematic
+        entity.physicsBody?.isContinuousCollisionDetectionEnabled = false // unsupported while kinematic
         let offset = entity.position - world(point, z: entity.position.z)
         grabs[hand] = Grab(entity: entity, offset: offset, handSize: handSize, baseZ: entity.position.z,
-                           last: (entity.position, time))
+                           last: (entity.position, time), point: point)
         return true
     }
 
     func move(hand: Int, to point: Point, handSize: Double, time: Double) {
+        if let owner = grabs.first(where: { $0.value.partner?.hand == hand })?.key {
+            grabs[owner]?.partner?.point = point
+            return
+        }
         guard var grab = grabs[hand] else { return }
-        // A hand that looks bigger has come closer to the camera.
-        let z = min(max(grab.baseZ + Float(handSize / grab.handSize - 1) * 2, -Self.halfDepth + 0.1), Self.halfDepth - 0.1)
-        let position = world(point, z: z) + SIMD3(grab.offset.x, grab.offset.y, 0)
+        grab.point = point
+        var position: SIMD3<Float>
+        if let partner = grab.partner {
+            let change = TwoHandTransform(startA: partner.startA, startB: partner.startB, a: point, b: partner.point)
+            grab.entity.scale = SIMD3(repeating: min(max(partner.scale * Float(change.scale), 0.4), 2.5))
+            grab.entity.orientation = simd_quatf(angle: Float(-change.rotation), axis: [0, 0, 1]) * partner.orientation
+            let z = partner.position.z
+            let midNow = world((point + partner.point) / 2, z: z), midThen = world((partner.startA + partner.startB) / 2, z: z)
+            position = partner.position + midNow - midThen
+        } else {
+            // A hand that looks bigger has come closer to the camera.
+            let z = min(max(grab.baseZ + Float(handSize / grab.handSize - 1) * 2, -Self.halfDepth + 0.1), Self.halfDepth - 0.1)
+            position = world(point, z: z) + SIMD3(grab.offset.x, grab.offset.y, 0)
+        }
         let dt = Float(max(time - grab.last.time, 1.0 / 240))
         grab.velocity = simd_mix(grab.velocity, (position - grab.last.position) / dt, SIMD3(repeating: 0.5))
         grab.last = (position, time)
@@ -200,8 +239,19 @@ final class ShapesWorld {
     }
 
     func release(hand: Int) {
+        spent.remove(hand)
+        if let owner = grabs.first(where: { $0.value.partner?.hand == hand })?.key, var grab = grabs[owner] {
+            // Back to one hand, keeping hold of the solid where it is now.
+            grab.partner = nil
+            grab.offset = grab.entity.position - world(grab.point, z: grab.entity.position.z)
+            grab.baseZ = grab.entity.position.z
+            grabs[owner] = grab
+            return
+        }
         guard let grab = grabs.removeValue(forKey: hand) else { return }
+        if let partner = grab.partner { spent.insert(partner.hand) }
         grab.entity.physicsBody?.mode = .dynamic
+        grab.entity.physicsBody?.isContinuousCollisionDetectionEnabled = true
         let speed = simd_length(grab.velocity)
         let velocity = speed > 12 ? grab.velocity * (12 / speed) : grab.velocity
         grab.entity.physicsMotion = PhysicsMotionComponent(linearVelocity: velocity)

@@ -50,6 +50,20 @@ public enum Synth {
         }
     }
 
+    /// A struck piano-like note: a few harmonics with a quick attack and a long fade.
+    public static func key(frequency: Double, sampleRate: Double) -> [Float] {
+        let duration = 1.4
+        return (0..<Int(sampleRate * duration)).map { n in
+            let t = Double(n) / sampleRate
+            var sample = 0.0
+            for (harmonic, level) in [(1.0, 0.6), (2.0, 0.22), (3.0, 0.1), (4.0, 0.05)] {
+                sample += sin(2 * .pi * frequency * harmonic * t) * level * exp(-t * (1.5 + harmonic))
+            }
+            let attack = min(t / 0.004, 1), release = min((duration - t) / 0.05, 1)
+            return Float(max(-1, min(1, sample * attack * release)))
+        }
+    }
+
     private struct Noise {
         var state: UInt64
         init(seed: UInt64) { state = seed | 1 }

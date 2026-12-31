@@ -11,14 +11,20 @@ enum Activity: String, CaseIterable {
     case guitar = "Guitar"
     case drums = "Drums"
     case theremin = "Theremin"
+    case piano = "Air Piano"
+    case pop = "Pop!"
+
+    var isInstrument: Bool { [.guitar, .drums, .theremin, .piano].contains(self) }
 
     var help: String {
         switch self {
         case .sketch: "Pinch thumb and index to draw. Hold an open palm to clear."
-        case .shapes: "Pinch empty space and draw a circle, square, triangle, line or any outline. Pinch a solid to grab and throw it. Point to poke, fist to bat."
+        case .shapes: "Pinch empty space and draw a circle, square, triangle, line or any outline. Pinch a solid to grab and throw it; pinch with the other hand too to resize and turn it. Point to poke, fist to bat."
         case .guitar: "Touch a chord with one hand and sweep a fingertip across the strings with the other."
         case .drums: "Strike down onto a pad with your index fingers."
         case .theremin: "Left to right sets pitch, height sets volume. Make a fist to go quiet."
+        case .piano: "Tap any fingertip down onto a key, then lift to play it again."
+        case .pop: "Press Start, then pop the bubbles with your fingertips. Bombs cost 5 points."
         }
     }
 }
@@ -64,22 +70,38 @@ final class AppModel {
     var shapeDrafts: [Int: [Point]] = [:]
     var dwells: [Int: DwellSelector] = [:]
 
+    var tuning = Tuning.load() {
+        didSet {
+            tuning.save()
+            apply(tuning)
+        }
+    }
+    var keyPresses: [String: Double] = [:] // key name -> time pressed
+    var game = PopGame(aspect: 16.0 / 9, seed: UInt64.random(in: 1...UInt64.max))
+    var bestScore = UserDefaults.standard.integer(forKey: "bestScore")
+    var isRecording = false
+    var notice: String?
+
+    @ObservationIgnored var pianoDetector = PianoDetector()
+    @ObservationIgnored var gameClock: Task<Void, Never>?
+    @ObservationIgnored var noticeTimer: Task<Void, Never>?
     @ObservationIgnored let camera = Camera()
     @ObservationIgnored let audio = Audio()
     @ObservationIgnored let world = ShapesWorld()
-    @ObservationIgnored private var tracker = IdentityTracker()
-    @ObservationIgnored private var recognizers: [Int: GestureRecognizer] = [:]
-    @ObservationIgnored private var filters: [Int: [HandJoint: (x: OneEuroFilter, y: OneEuroFilter)]] = [:]
-    @ObservationIgnored private var drumDetector = DrumHitDetector()
-    @ObservationIgnored private var lastTips: [Int: Point] = [:]
-    @ObservationIgnored private var palmSince: Double?
-    @ObservationIgnored private var cameraHands: [TrackedHand] = []
-    @ObservationIgnored private var mouseHand: TrackedHand?
+    @ObservationIgnored var tracker = IdentityTracker()
+    @ObservationIgnored var recognizers: [Int: GestureRecognizer] = [:]
+    @ObservationIgnored var filters: [Int: [HandJoint: (x: OneEuroFilter, y: OneEuroFilter)]] = [:]
+    @ObservationIgnored var drumDetector = DrumHitDetector()
+    @ObservationIgnored var lastTips: [Int: Point] = [:]
+    @ObservationIgnored var palmSince: Double?
+    @ObservationIgnored var cameraHands: [TrackedHand] = []
+    @ObservationIgnored var mouseHand: TrackedHand?
     @ObservationIgnored private var started = false
 
     func start() async {
         guard !started else { return }
         started = true
+        apply(tuning)
         do {
             let detections = try await camera.start()
             cameraMessage = nil
@@ -98,12 +120,13 @@ final class AppModel {
             var hand = raw
             var bank = filters[raw.id] ?? [:]
             for (joint, p) in raw.joints {
-                var f = bank[joint] ?? (OneEuroFilter(), OneEuroFilter())
+                var f = bank[joint] ?? (OneEuroFilter(minCutoff: tuning.smoothing), OneEuroFilter(minCutoff: tuning.smoothing))
                 hand.joints[joint] = Point(f.x.filter(p.x, at: now), f.y.filter(p.y, at: now))
                 bank[joint] = f
             }
             filters[raw.id] = bank
             var recognizer = recognizers[raw.id] ?? GestureRecognizer()
+            recognizer.pinchThreshold = tuning.pinch
             let gesture = recognizer.recognize(hand)
             recognizers[raw.id] = recognizer
             return TrackedHand(hand: hand, gesture: gesture)
@@ -111,7 +134,7 @@ final class AppModel {
         let alive = Set(cameraHands.map(\.id))
         filters = filters.filter { alive.contains($0.key) }
         recognizers = recognizers.filter { alive.contains($0.key) }
-        update(at: now)
+        update(at: now, fresh: alive)
     }
 
     /// The pointer acts as one fingertip; holding the button is a pinch. `nil` means it left the stage.
@@ -120,12 +143,13 @@ final class AppModel {
             let joints: [HandJoint: Point] = [.indexTip: p, .thumbTip: p, .wrist: p + Point(0, 0.2), .middleMCP: p + Point(0, 0.1)]
             return TrackedHand(hand: Hand(id: Self.mouseID, joints: joints), gesture: down ? .pinch : .other)
         }
-        update(at: CACurrentMediaTime())
+        update(at: CACurrentMediaTime(), fresh: [Self.mouseID])
     }
 
     // MARK: Per frame
 
-    private func update(at now: Double) {
+    /// `fresh` lists the hands that actually moved, so speed-sensitive instruments ignore repeats.
+    private func update(at now: Double, fresh: Set<Int>) {
         hands = cameraHands + [mouseHand].compactMap { $0 }
         updateDwells(at: now)
         let alive = Set(hands.map(\.id))
@@ -134,8 +158,10 @@ final class AppModel {
         case .sketch: updateSketch(at: now, alive: alive)
         case .shapes: updateShapes(at: now, alive: alive)
         case .guitar: updateGuitar(at: now)
-        case .drums: updateDrums(at: now)
+        case .drums: updateDrums(at: now, fresh: fresh)
         case .theremin: updateTheremin()
+        case .piano: updatePiano(at: now, fresh: fresh)
+        case .pop: break // runs on its own clock
         }
         lastTips = Dictionary(uniqueKeysWithValues: hands.compactMap { t in t.hand.indexTip.map { (t.id, $0) } })
     }
@@ -158,125 +184,24 @@ final class AppModel {
         dwells = next
     }
 
-    private func updateSketch(at now: Double, alive: Set<Int>) {
-        for tracked in hands {
-            guard let point = tracked.hand.pinchPoint else { continue }
-            sketch.pen(hand: tracked.id, at: point, down: tracked.gesture == .pinch, color: color)
-        }
-        for id in lastTips.keys where !alive.contains(id) {
-            sketch.pen(hand: id, at: .zero, down: false, color: color)
-        }
-        if hands.contains(where: { $0.gesture == .openPalm }) {
-            let since = palmSince ?? now
-            palmSince = since
-            if now - since > 1.2 { sketch.clear() }
-        } else {
-            palmSince = nil
-        }
-    }
-
-    private func updateShapes(at now: Double, alive: Set<Int>) {
-        world.aspect = aspect
-        for tracked in hands {
-            let id = tracked.id
-            if tracked.gesture == .pinch, let point = tracked.hand.pinchPoint {
-                if world.isHolding(id) {
-                    world.move(hand: id, to: point, handSize: tracked.hand.size, time: now)
-                } else if shapeDrafts[id] != nil {
-                    shapeDrafts[id]?.append(point)
-                } else if !world.grab(hand: id, at: point, handSize: tracked.hand.size, time: now) {
-                    shapeDrafts[id] = [point]
-                }
-            } else {
-                finishShape(hand: id)
-            }
-        }
-        for id in Set(shapeDrafts.keys).union(world.holders) where !alive.contains(id) {
-            finishShape(hand: id)
-        }
-        world.setColliders(hands.flatMap { tracked -> [(Point, Double)] in
-            switch tracked.gesture {
-            case .point: tracked.hand.indexTip.map { [($0, 0.025)] } ?? []
-            case .fist: tracked.hand[.middleMCP].map { [($0, tracked.hand.size * 0.7)] } ?? []
-            default: []
-            }
-        })
-    }
-
-    private func finishShape(hand: Int) {
-        world.release(hand: hand)
-        if let draft = shapeDrafts.removeValue(forKey: hand), let shape = ShapeClassifier.classify(draft) {
-            world.add(shape, color: NSColor(Self.palette[world.count % Self.palette.count]))
-        }
-    }
-
-    var strings: StringSet {
-        StringSet(minX: aspect * 0.42, maxX: aspect * 0.96, ys: (0..<6).map { 0.32 + Double($0) * 0.1 })
-    }
-
-    private func updateGuitar(at now: Double) {
-        let strings = strings
-        for tracked in hands {
-            guard let tip = tracked.hand.indexTip, let last = lastTips[tracked.id] else { continue }
-            for string in strings.crossed(from: last, to: tip) {
-                if let frequency = chord.frequencies[string] {
-                    audio.pluck(frequency)
-                    vibration[string] = now
-                }
-            }
-        }
-    }
-
-    var pads: [DrumPad] {
-        let r = aspect * 0.105
-        return [
-            DrumPad(sound: .hihat, center: Point(aspect * 0.13, 0.55), radius: r),
-            DrumPad(sound: .snare, center: Point(aspect * 0.32, 0.78), radius: r),
-            DrumPad(sound: .kick, center: Point(aspect * 0.55, 0.85), radius: r),
-            DrumPad(sound: .tom, center: Point(aspect * 0.76, 0.76), radius: r),
-            DrumPad(sound: .crash, center: Point(aspect * 0.87, 0.48), radius: r),
-        ]
-    }
-
-    private func updateDrums(at now: Double) {
-        let pads = pads
-        for tracked in hands {
-            guard let tip = tracked.hand.indexTip else { continue }
-            if let hit = drumDetector.update(key: tracked.id, tip: tip, time: now, pads: pads) {
-                audio.drum(hit.sound, strength: hit.strength)
-                flashes.append(Flash(sound: hit.sound, time: now))
-            }
-        }
-        flashes.removeAll { now - $0.time > 0.25 }
-    }
-
-    private func updateTheremin() {
-        let theremin = Theremin(width: aspect)
-        audio.sustain(hands.compactMap { tracked in
-            let silent = tracked.gesture == .fist || (tracked.id == Self.mouseID && tracked.gesture != .pinch)
-            return silent ? nil : tracked.hand.indexTip.map { theremin.tone(at: $0) }
-        })
-    }
-
-    private func leave(_ old: Activity) {
-        audio.sustain([])
-        for id in world.holders { world.release(hand: id) }
-        shapeDrafts = [:]
-        for tracked in hands { sketch.pen(hand: tracked.id, at: .zero, down: false, color: color) }
-        palmSince = nil
+    func apply(_ tuning: Tuning) {
+        filters = [:] // rebuilt with the new smoothing on the next frame
+        drumDetector.minSpeed = tuning.drumSpeed
+        drumDetector.lead = tuning.drumLead
     }
 
     // MARK: Controls
 
     var zones: [Zone] {
-        let tabWidth = aspect * 0.17
+        let tabStep = aspect * 0.96 / Double(Activity.allCases.count)
         var zones = Activity.allCases.enumerated().map { i, item in
             Zone(id: item.rawValue, title: item.rawValue,
-                 rect: CGRect(x: aspect * 0.065 + Double(i) * (tabWidth + aspect * 0.005), y: 0.02, width: tabWidth, height: 0.085),
+                 rect: CGRect(x: aspect * 0.02 + Double(i) * tabStep, y: 0.02, width: tabStep * 0.95, height: 0.085),
                  selected: activity == item) { [unowned self] in activity = item }
         }
+        let toolStep = (aspect - 0.08) / 8
         func bottom(_ i: Int, _ title: String, tint: Color = .white, selected: Bool = false, _ action: @escaping () -> Void) -> Zone {
-            Zone(id: "tool\(i)", title: title, rect: CGRect(x: 0.04 + Double(i) * 0.17, y: 0.88, width: 0.15, height: 0.09),
+            Zone(id: "tool\(i)", title: title, rect: CGRect(x: 0.04 + Double(i) * toolStep, y: 0.88, width: toolStep * 0.9, height: 0.09),
                  tint: tint, selected: selected, action: action)
         }
         switch activity {
@@ -286,6 +211,7 @@ final class AppModel {
             }
             zones.append(bottom(5, "Undo") { [unowned self] in sketch.undo() })
             zones.append(bottom(6, "Clear") { [unowned self] in sketch.clear() })
+            zones.append(bottom(7, "Save") { [unowned self] in saveSketch() })
         case .shapes:
             zones.append(bottom(0, "Clear") { [unowned self] in world.clear() })
             zones.append(bottom(1, world.gravity.rawValue) { [unowned self] in world.cycleGravity() })
@@ -300,8 +226,15 @@ final class AppModel {
                      rect: CGRect(x: 0.06 + Double(i % 2) * 0.22, y: 0.28 + Double(i / 2) * 0.2, width: 0.2, height: 0.17),
                      selected: chord.name == item.name, instant: true) { [unowned self] in chord = item }
             }
-        case .drums, .theremin:
+        case .pop:
+            zones.append(bottom(0, game.isRunning ? "Stop" : "Start", tint: .green) { [unowned self] in toggleGame() })
+        case .drums, .theremin, .piano:
             break
+        }
+        if activity.isInstrument {
+            zones.append(Zone(id: "record", title: isRecording ? "■ Stop" : "● Record",
+                              rect: CGRect(x: aspect - 0.3, y: 0.125, width: 0.26, height: 0.08),
+                              tint: isRecording ? .white : .red, selected: isRecording) { [unowned self] in toggleRecording() })
         }
         return zones
     }

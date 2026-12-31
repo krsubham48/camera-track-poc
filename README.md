@@ -20,17 +20,29 @@ Switch activity or press a button by holding a fingertip over it, or by clicking
 | Activity | How to play |
 |----------|-------------|
 | Sketch | Pinch thumb and index to draw. Hold an open palm to clear. |
-| 3D Shapes | Pinch empty space and draw: circle → ball, square → box, triangle → cone, line → rod, other outline → prism. Pinch a solid to grab and throw it. Point to poke, fist to bat. Gravity: Earth, Moon, Zero-G. |
+| 3D Shapes | Pinch empty space and draw: circle → ball, square → box, triangle → cone, line → rod, other outline → prism. Pinch a solid to grab and throw it; pinch with the other hand too to resize and turn it. Point to poke, fist to bat. Gravity: Earth, Moon, Zero-G. |
 | Guitar | Touch a chord with one hand, sweep a fingertip across the strings with the other. |
 | Drums | Strike down onto a pad with an index finger. |
 | Theremin | Left–right is pitch, height is volume, a fist is silent. |
+| Air Piano | Tap any fingertip down onto a key (C4 to E5); lift to play it again. |
+| Pop! | A 45-second round: pop rising bubbles with your fingertips. Bombs cost 5 points. |
 
 The mouse works as a stand-in fingertip (button held = pinch).
+
+## Saving and recording
+
+- **Sketch → Save** writes a PNG to `Pictures/CameraTrack`.
+- **Record** (in Guitar, Drums, Theremin and Air Piano) captures what the app plays, not the microphone, to an `.m4a` in `Music/CameraTrack`. It stops when you press Stop, leave the instruments or quit.
+- The **Saved files** menu under the video opens either folder.
+
+## Tuning
+
+The **Tuning** button adjusts pinch distance (it shows your current gap), pointer responsiveness, drum strike speed and drum prediction. Settings are remembered.
 
 ## Limits
 
 - One webcam has no true depth. Depth while holding a solid is estimated from how large your hand looks.
-- Camera and processing add a short delay. Drums predict the strike 40 ms ahead to offset part of it.
+- Camera and processing add a short delay. Drums predict the strike (40 ms ahead by default) to offset part of it.
 - Good, even light and a plain background track best.
 
 ## Layout
@@ -38,4 +50,4 @@ The mouse works as a stand-in fingertip (button held = pinch).
 - `HandCore/`: gesture, shape, instrument and synth logic, with tests (`cd HandCore && swift test`)
 - `App/`: camera and Vision tracking, activities, 3D physics (RealityKit), audio, UI
 - `Tools/make_icon.swift`: draws the app icon (`swift Tools/make_icon.swift`)
-- Tuning values: pinch thresholds in `Gestures.swift`, drum speed and prediction in `Instruments.swift`, smoothing in `Filters.swift`
+- Default tuning values: `App/Tuning.swift`

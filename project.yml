@@ -23,6 +23,8 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.device.camera: true
+        com.apple.security.assets.pictures.read-write: true
+        com.apple.security.assets.music.read-write: true
     settings:
       base:
         SWIFT_VERSION: "6.0"
