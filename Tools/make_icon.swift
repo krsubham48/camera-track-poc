@@ -15,60 +15,21 @@ func draw(_ c: CGContext, scale: CGFloat) {
     c.saveGState()
     c.setShadow(offset: CGSize(width: 0, height: -12 * scale), blur: 28 * scale, color: color(0x000000, 0.35))
     c.addPath(tile)
-    c.setFillColor(color(0x14123a))
+    c.setFillColor(color(0x15141f))
     c.fillPath()
     c.restoreGState()
 
     c.addPath(tile)
     c.clip()
-    c.drawLinearGradient(gradient([color(0x23233f), color(0x121226)]),
+    c.drawLinearGradient(gradient([color(0x1c1b29), color(0x0f0e17)]),
                          start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-    func halo(_ center: CGPoint, _ radius: CGFloat, _ hex: Int, _ alpha: CGFloat) {
-        c.drawRadialGradient(gradient([color(hex, alpha), color(hex, alpha * 0.35), color(hex, 0)]),
-                             startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: [])
-    }
 
-    // A single arc of light, pointed at both ends and fullest past the middle,
-    // made by filling between two curves that share their end points.
-    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-    let start = point(250, 304), end = point(682, 604)
-    let swoosh = CGMutablePath()
-    swoosh.move(to: start)
-    swoosh.addCurve(to: end, control1: point(468, 252), control2: point(668, 376))
-    swoosh.addCurve(to: start, control1: point(612, 392), control2: point(452, 294))
-    swoosh.closeSubpath()
-
-    for blur in [CGFloat(56), 20] {
-        c.saveGState()
-        c.setShadow(offset: .zero, blur: blur * scale, color: color(0xb4a7e8, 0.45))
-        c.addPath(swoosh)
-        c.setFillColor(color(0xb4a7e8, 0.6))
-        c.fillPath()
-        c.restoreGState()
-    }
-    c.saveGState()
-    c.addPath(swoosh)
-    c.clip()
-    c.drawLinearGradient(gradient([color(0x8b93c9), color(0xc7bfe8), color(0xf6f1ff)]), start: start, end: end,
-                         options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    c.restoreGState()
-
-    // Four-pointed sparkles with pinched sides.
-    func sparkle(_ at: CGPoint, _ r: CGFloat, _ tint: Int = 0xffffff, alpha: CGFloat = 1) {
-        halo(at, r * 1.7, tint, 0.28 * alpha)
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: at.x, y: at.y + r))
-        for (dx, dy) in [(CGFloat(1), CGFloat(0)), (0, -1), (-1, 0), (0, 1)] {
-            path.addQuadCurve(to: CGPoint(x: at.x + dx * r, y: at.y + dy * r), control: CGPoint(x: at.x, y: at.y))
-        }
-        c.saveGState()
-        c.setShadow(offset: .zero, blur: r * 0.35 * scale, color: color(tint, alpha))
-        c.addPath(path)
-        c.setFillColor(color(0xffffff, alpha))
-        c.fillPath()
-        c.restoreGState()
-    }
-    sparkle(point(712, 686), 62, 0xe9e2ff)
+    // One soft point of light: the fingertip, seen in the dark.
+    let centre = CGPoint(x: 512, y: 512)
+    c.drawRadialGradient(gradient([color(0xffd9a8, 0.95), color(0xf29e8e, 0.45), color(0x8d7bd6, 0.14), color(0x8d7bd6, 0)]),
+                         startCenter: centre, startRadius: 0, endCenter: centre, endRadius: 330, options: [])
+    c.setFillColor(color(0xfff6ea))
+    c.fillEllipse(in: CGRect(x: centre.x - 62, y: centre.y - 62, width: 124, height: 124))
 }
 
 let folder = URL(fileURLWithPath: "App/Assets.xcassets/AppIcon.appiconset")
