@@ -37,4 +37,5 @@ The mouse works as a stand-in fingertip (button held = pinch).
 
 - `HandCore/`: gesture, shape, instrument and synth logic, with tests (`cd HandCore && swift test`)
 - `App/`: camera and Vision tracking, activities, 3D physics (RealityKit), audio, UI
+- `Tools/make_icon.swift`: draws the app icon (`swift Tools/make_icon.swift`)
 - Tuning values: pinch thresholds in `Gestures.swift`, drum speed and prediction in `Instruments.swift`, smoothing in `Filters.swift`
