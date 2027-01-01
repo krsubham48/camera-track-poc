@@ -19,13 +19,15 @@ Switch activity or press a button by holding a fingertip over it, or by clicking
 
 | Activity | How to play |
 |----------|-------------|
-| Sketch | Pinch thumb and index to draw. Hold an open palm to clear. |
-| 3D Shapes | Pinch empty space and draw: circle → ball, square → box, triangle → cone, line → rod, other outline → prism. Pinch a solid to grab and throw it; pinch with the other hand too to resize and turn it. Point to poke, fist to bat. Gravity: Earth, Moon, Zero-G. |
+| Sketch | Pinch thumb and index, or point with one finger (others curled), to draw. Make a fist to lift the pen. Hold an open palm to clear. |
+| 3D Shapes | Pinch or point in empty space and draw: circle → ball, square → box, triangle → cone, line → rod, other outline → prism. Do the same on a solid to grab it, and open your hand to throw; add the other hand to resize and turn it. Two fingers poke, a fist bats. Gravity: Earth, Moon, Zero-G. |
 | Guitar | Touch a chord with one hand, sweep a fingertip across the strings with the other. |
 | Drums | Strike down onto a pad with an index finger. |
 | Theremin | Left–right is pitch, height is volume, a fist is silent. |
 | Air Piano | Tap any fingertip down onto a key (C4 to E5); lift to play it again. |
 | Pop! | A 45-second round: pop rising bubbles with your fingertips. Bombs cost 5 points. |
+
+A pointing hand draws only if the point started away from a button; a point that starts on a button just selects it.
 
 The mouse works as a stand-in fingertip (button held = pinch).
 

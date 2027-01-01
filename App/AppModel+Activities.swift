@@ -6,8 +6,8 @@ import QuartzCore
 extension AppModel {
     func updateSketch(at now: Double, alive: Set<Int>) {
         for tracked in hands {
-            guard let point = tracked.hand.pinchPoint else { continue }
-            sketch.pen(hand: tracked.id, at: point, down: tracked.gesture == .pinch, color: color)
+            let point = penPoints[tracked.id]
+            sketch.pen(hand: tracked.id, at: point ?? .zero, down: point != nil, color: color)
         }
         for id in lastTips.keys where !alive.contains(id) {
             sketch.pen(hand: id, at: .zero, down: false, color: color)
@@ -25,7 +25,7 @@ extension AppModel {
         world.aspect = aspect
         for tracked in hands {
             let id = tracked.id
-            if tracked.gesture == .pinch, let point = tracked.hand.pinchPoint {
+            if let point = penPoints[id] {
                 if world.isHolding(id) {
                     world.move(hand: id, to: point, handSize: tracked.hand.size, time: now)
                 } else if shapeDrafts[id] != nil {
@@ -43,7 +43,7 @@ extension AppModel {
         }
         world.setColliders(hands.flatMap { tracked -> [(Point, Double)] in
             switch tracked.gesture {
-            case .point: tracked.hand.indexTip.map { [($0, 0.025)] } ?? []
+            case .twoFingers: [tracked.hand[.indexTip], tracked.hand[.middleTip]].compactMap { $0.map { ($0, 0.025) } }
             case .fist: tracked.hand[.middleMCP].map { [($0, tracked.hand.size * 0.7)] } ?? []
             default: []
             }
@@ -211,6 +211,8 @@ extension AppModel {
         audio.sustain([])
         for id in world.holders { world.release(hand: id) }
         shapeDrafts = [:]
+        pens = [:]
+        penPoints = [:]
         for tracked in hands { sketch.pen(hand: tracked.id, at: .zero, down: false, color: color) }
         palmSince = nil
         if game.isRunning { toggleGame() }

@@ -102,7 +102,7 @@ private struct HandOverlay: View {
                     guard let tip = hand[finger.joints[3]] else { continue }
                     let r = finger == .index ? 8.0 : 5.0
                     context.fill(Path(ellipseIn: CGRect(x: tip.x * scale - r, y: tip.y * scale - r, width: r * 2, height: r * 2)),
-                                 with: .color(tracked.gesture == .pinch ? .yellow : .cyan))
+                                 with: .color(tracked.gesture == .pinch || model.penPoints[tracked.id] != nil ? .yellow : .cyan))
                 }
                 if let wrist = hand[.wrist] {
                     context.draw(Text(tracked.gesture.rawValue).font(.caption).foregroundStyle(.white),

@@ -1,7 +1,7 @@
 import simd
 
 public enum HandGesture: String, Sendable {
-    case pinch, point, openPalm, fist, other
+    case pinch, point, twoFingers, openPalm, fist, other
 }
 
 public struct GestureRecognizer: Sendable {
@@ -29,7 +29,32 @@ public struct GestureRecognizer: Sendable {
         if out.isEmpty && !Self.isExtended(.index, in: hand) && !pinching { return .fist }
         if pinching { return .pinch }
         if out == [.index] { return .point }
+        if out == [.index, .middle] { return .twoFingers }
         if out.count == 4 { return .openPalm }
         return .other
+    }
+}
+
+/// Decides when one hand is drawing: while it pinches, or points with a single index finger.
+public struct PenControl: Sendable {
+    private enum Mode { case idle, drawing, selecting }
+    private var mode = Mode.idle
+
+    public init() {}
+
+    /// Where the pen is down, or `nil` while it is up. `overControl`: the index tip is on a button.
+    public mutating func update(_ gesture: HandGesture, hand: Hand, overControl: Bool) -> Point? {
+        switch gesture {
+        case .pinch:
+            mode = .drawing
+            return hand.pinchPoint
+        case .point:
+            // Pointing is also how buttons are pressed, so a point that begins on one never draws.
+            if mode == .idle { mode = overControl ? .selecting : .drawing }
+            return mode == .drawing ? hand.indexTip : nil
+        default:
+            mode = .idle
+            return nil
+        }
     }
 }

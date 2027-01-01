@@ -18,8 +18,8 @@ enum Activity: String, CaseIterable {
 
     var help: String {
         switch self {
-        case .sketch: "Pinch thumb and index to draw. Hold an open palm to clear."
-        case .shapes: "Pinch empty space and draw a circle, square, triangle, line or any outline. Pinch a solid to grab and throw it; pinch with the other hand too to resize and turn it. Point to poke, fist to bat."
+        case .sketch: "Pinch, or point with one finger, to draw. Make a fist to lift the pen. Hold an open palm to clear."
+        case .shapes: "Pinch or point in empty space and draw a circle, square, triangle, line or any outline. Do the same on a solid to grab it, and open your hand to throw; add the other hand to resize and turn it. Two fingers poke, a fist bats."
         case .guitar: "Touch a chord with one hand and sweep a fingertip across the strings with the other."
         case .drums: "Strike down onto a pad with your index fingers."
         case .theremin: "Left to right sets pitch, height sets volume. Make a fist to go quiet."
@@ -90,6 +90,8 @@ final class AppModel {
     @ObservationIgnored let world = ShapesWorld()
     @ObservationIgnored var tracker = IdentityTracker()
     @ObservationIgnored var recognizers: [Int: GestureRecognizer] = [:]
+    @ObservationIgnored var pens: [Int: PenControl] = [:]
+    var penPoints: [Int: Point] = [:] // hands whose pen is down
     @ObservationIgnored var filters: [Int: [HandJoint: (x: OneEuroFilter, y: OneEuroFilter)]] = [:]
     @ObservationIgnored var drumDetector = DrumHitDetector()
     @ObservationIgnored var lastTips: [Int: Point] = [:]
@@ -151,6 +153,7 @@ final class AppModel {
     /// `fresh` lists the hands that actually moved, so speed-sensitive instruments ignore repeats.
     private func update(at now: Double, fresh: Set<Int>) {
         hands = cameraHands + [mouseHand].compactMap { $0 }
+        updatePens()
         updateDwells(at: now)
         let alive = Set(hands.map(\.id))
 
@@ -166,10 +169,29 @@ final class AppModel {
         lastTips = Dictionary(uniqueKeysWithValues: hands.compactMap { t in t.hand.indexTip.map { (t.id, $0) } })
     }
 
+    private func updatePens() {
+        guard activity == .sketch || activity == .shapes else {
+            pens = [:]
+            penPoints = [:]
+            return
+        }
+        let zones = zones
+        var next: [Int: PenControl] = [:]
+        var points: [Int: Point] = [:]
+        for tracked in hands {
+            var pen = pens[tracked.id] ?? PenControl()
+            let overControl = tracked.hand.indexTip.map { tip in zones.contains { $0.rect.contains(CGPoint(x: tip.x, y: tip.y)) } } ?? false
+            points[tracked.id] = pen.update(tracked.gesture, hand: tracked.hand, overControl: overControl)
+            next[tracked.id] = pen
+        }
+        pens = next
+        penPoints = points
+    }
+
     private func updateDwells(at now: Double) {
         let zones = zones
         var next: [Int: DwellSelector] = [:]
-        for tracked in hands where tracked.id != Self.mouseID && tracked.gesture != .pinch && tracked.gesture != .fist {
+        for tracked in hands where tracked.id != Self.mouseID && tracked.gesture != .pinch && tracked.gesture != .fist && penPoints[tracked.id] == nil {
             guard let tip = tracked.hand.indexTip else { continue }
             let zone = zones.first { $0.rect.contains(CGPoint(x: tip.x, y: tip.y)) }
             var dwell = dwells[tracked.id] ?? DwellSelector()
