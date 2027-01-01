@@ -27,6 +27,8 @@ Switch activity or press a button by holding a fingertip over it, or by clicking
 | Air Piano | Tap any fingertip down onto a key (C4 to E5); lift to play it again. |
 | Pop! | A 45-second round: pop rising bubbles with your fingertips. Bombs cost 5 points. |
 
+Any one finger can be the pen (index, middle, ring or little; not the thumb), one per hand. A pinch or point has to be held for a quarter of a second before it starts drawing, so nothing is drawn while the hand is changing shape.
+
 A pointing hand draws only if the point started away from a button; a point that starts on a button just selects it.
 
 The mouse works as a stand-in fingertip (button held = pinch).

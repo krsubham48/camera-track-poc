@@ -153,7 +153,7 @@ final class AppModel {
     /// `fresh` lists the hands that actually moved, so speed-sensitive instruments ignore repeats.
     private func update(at now: Double, fresh: Set<Int>) {
         hands = cameraHands + [mouseHand].compactMap { $0 }
-        updatePens()
+        updatePens(at: now)
         updateDwells(at: now)
         let alive = Set(hands.map(\.id))
 
@@ -169,7 +169,7 @@ final class AppModel {
         lastTips = Dictionary(uniqueKeysWithValues: hands.compactMap { t in t.hand.indexTip.map { (t.id, $0) } })
     }
 
-    private func updatePens() {
+    private func updatePens(at now: Double) {
         guard activity == .sketch || activity == .shapes else {
             pens = [:]
             penPoints = [:]
@@ -179,9 +179,10 @@ final class AppModel {
         var next: [Int: PenControl] = [:]
         var points: [Int: Point] = [:]
         for tracked in hands {
-            var pen = pens[tracked.id] ?? PenControl()
-            let overControl = tracked.hand.indexTip.map { tip in zones.contains { $0.rect.contains(CGPoint(x: tip.x, y: tip.y)) } } ?? false
-            points[tracked.id] = pen.update(tracked.gesture, hand: tracked.hand, overControl: overControl)
+            // A mouse button is unambiguous, so only camera hands wait before drawing.
+            var pen = pens[tracked.id] ?? PenControl(delay: tracked.id == Self.mouseID ? 0 : 0.25)
+            let overControl = tracked.hand.pointerTip.map { tip in zones.contains { $0.rect.contains(CGPoint(x: tip.x, y: tip.y)) } } ?? false
+            points[tracked.id] = pen.update(tracked.gesture, hand: tracked.hand, overControl: overControl, at: now)
             next[tracked.id] = pen
         }
         pens = next
@@ -192,7 +193,7 @@ final class AppModel {
         let zones = zones
         var next: [Int: DwellSelector] = [:]
         for tracked in hands where tracked.id != Self.mouseID && tracked.gesture != .pinch && tracked.gesture != .fist && penPoints[tracked.id] == nil {
-            guard let tip = tracked.hand.indexTip else { continue }
+            guard let tip = tracked.hand.pointerTip else { continue }
             let zone = zones.first { $0.rect.contains(CGPoint(x: tip.x, y: tip.y)) }
             var dwell = dwells[tracked.id] ?? DwellSelector()
             if let zone, zone.instant {
